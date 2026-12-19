@@ -12,7 +12,8 @@ import { instanceIndex, vertexIndex } from '../core/IndexNode.js';
 import { DataArrayTexture } from '../../textures/DataArrayTexture.js';
 import { Vector2 } from '../../math/Vector2.js';
 import { Vector4 } from '../../math/Vector4.js';
-import { FloatType } from '../../constants.js';
+import { HalfFloatType } from '../../constants.js';
+import { DataUtils } from '../../extras/DataUtils.js';
 import { uniformArray } from './UniformArrayNode.js';
 
 const _morphTextures = /*@__PURE__*/ new WeakMap();
@@ -133,7 +134,7 @@ function getEntry( geometry ) {
 		const buffer = new Float32Array( width * height * 4 * morphTargetsCount );
 
 		const bufferTexture = new DataArrayTexture( buffer, width, height, morphTargetsCount );
-		bufferTexture.type = FloatType;
+		bufferTexture.type = HalfFloatType;
 		bufferTexture.needsUpdate = true;
 
 		// fill buffer
@@ -188,6 +189,11 @@ function getEntry( geometry ) {
 			}
 
 		}
+
+		// morph deltas are small: half floats hold them in half the memory
+		const halfBuffer = new Uint16Array( buffer.length );
+		for ( let k = 0; k < buffer.length; k ++ ) halfBuffer[ k ] = DataUtils.toHalfFloat( buffer[ k ] );
+		bufferTexture.image.data = halfBuffer;
 
 		entry = {
 			count: morphTargetsCount,
