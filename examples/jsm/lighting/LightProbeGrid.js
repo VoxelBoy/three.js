@@ -38,6 +38,10 @@ import { replaceSunLights, restoreSunLights } from './LightProbeGridUtils.js';
 // Probes captured per render, six sub-cameras each.
 const PROBES_PER_BATCH = 8;
 
+// Batch target rows per chunk: a bake of more probes runs in chunks, so the batch target stays within a GPU's
+// 2D texture limit (8,192 on WebGPU's defaults). PATCHED (saber): upstream sized it to every probe.
+const MAX_BATCH_ROWS = 4096;
+
 // Row blocks per face, so each probe's projection spreads over more fragments.
 const FACE_BLOCKS = 4;
 
@@ -63,6 +67,7 @@ let _batchNode = null;
 let _batchStartUniform = null;
 let _resolutionUniform = null;
 let _sliceZUniform = null;
+let _rowBaseUniform = null;
 let _repackMaterials = null;
 
 // Bake render targets, pooled by size so rebakes don't churn allocations.
@@ -162,7 +167,7 @@ function projectSHNode( faces, size, batchStart ) {
  * @param {Node<int>} sliceZ - The current Z slice being written.
  * @return {Node<vec4>} The packed texel.
  */
-function repackNode( batch, textureIndex, resolution, sliceZ ) {
+function repackNode( batch, textureIndex, resolution, sliceZ, rowBase ) {
 
 	return Fn( () => {
 
@@ -172,7 +177,7 @@ function repackNode( batch, textureIndex, resolution, sliceZ ) {
 		// Batch rows follow the bake order (X, then Z, then Y).
 		const nx = int( resolution.x );
 		const nz = int( resolution.z );
-		const probeIndex = ix.add( sliceZ.mul( nx ) ).add( iy.mul( nx ).mul( nz ) ).toVar();
+		const probeIndex = ix.add( sliceZ.mul( nx ) ).add( iy.mul( nx ).mul( nz ) ).sub( rowBase ).toVar();
 
 		// Sum the face block projections of each coefficient.
 		const [ c0, c1, c2, c3, c4, c5, c6, c7, c8 ] = [ 0, 1, 2, 3, 4, 5, 6, 7, 8 ].map( ( c ) => {
@@ -315,12 +320,13 @@ function ensureBakeMaterials( cubemapSize, faceMap, batchMap ) {
 		_batchStartUniform = uniform( 0, 'int' );
 		_resolutionUniform = uniform( new Vector3() );
 		_sliceZUniform = uniform( 0, 'int' );
+		_rowBaseUniform = uniform( 0, 'int' );
 		_repackMaterials = [];
 
 		for ( let t = 0; t < 7; t ++ ) {
 
 			const material = new NodeMaterial();
-			material.outputNode = repackNode( _batchNode, t, _resolutionUniform, _sliceZUniform );
+			material.outputNode = repackNode( _batchNode, t, _resolutionUniform, _sliceZUniform, _rowBaseUniform );
 			material.depthTest = false;
 			material.depthWrite = false;
 			_repackMaterials.push( material );
@@ -595,7 +601,7 @@ class LightProbeGrid extends Light {
 		// Bind the pooled bake resources to the current textures.
 
 		ensureCaptureCamera( near, far );
-		ensureBakeTargets( cubemapSize, totalProbes );
+		ensureBakeTargets( cubemapSize, Math.min( totalProbes, MAX_BATCH_ROWS ) );
 		ensureBakeMaterials( cubemapSize, _faceTarget.texture, _batchTarget.texture );
 		_resolutionUniform.value.copy( res );
 
@@ -649,8 +655,15 @@ class LightProbeGrid extends Light {
 			for ( let pass = firstPass; pass <= firstPass + bounces; pass ++ ) {
 
 				this._updateBounceGrid( renderer, scene, pass, start );
-				this._captureProbes( renderer, scene, start, end );
-				this._repackProbes( renderer, start, end );
+
+				for ( let chunk = start; chunk < end; chunk += MAX_BATCH_ROWS ) {
+
+					const chunkEnd = Math.min( end, chunk + MAX_BATCH_ROWS );
+					_rowBaseUniform.value = chunk;
+					this._captureProbes( renderer, scene, chunk, chunkEnd );
+					this._repackProbes( renderer, chunk, chunkEnd );
+
+				}
 
 			}
 
@@ -780,8 +793,8 @@ class LightProbeGrid extends Light {
 			renderer.render( scene, _captureCamera );
 
 			renderer.autoClear = false;
-			_batchStartUniform.value = batchStart;
-			_batchTarget.viewport.set( 0, batchStart, 9 * 6 * FACE_BLOCKS, batchCount );
+			_batchStartUniform.value = batchStart - _rowBaseUniform.value;
+			_batchTarget.viewport.set( 0, batchStart - _rowBaseUniform.value, 9 * 6 * FACE_BLOCKS, batchCount );
 			renderer.setRenderTarget( _batchTarget );
 			_quad.material = _shMaterial;
 			_quad.render( renderer );
