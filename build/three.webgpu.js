@@ -5953,23 +5953,13 @@ class RenderObject {
 
 		}
 
-		// structural equality isn't sufficient for morph targets since the
-		// data are maintained in textures. only if the targets are all equal
-		// the texture and thus the `morphReference` can be shared.
+		// the morph texture is looked up per object (morphReference), so the targets' shape is enough
 
 		for ( const name of Object.keys( geometry.morphAttributes ).sort() ) {
 
 			const targets = geometry.morphAttributes[ name ];
 
-			cacheKey += 'morph-' + name + ',';
-
-			for ( let i = 0, l = targets.length; i < l; i ++ ) {
-
-				const attribute = targets[ i ];
-
-				cacheKey += attribute.id + ',';
-
-			}
+			cacheKey += 'morph-' + name + ',' + targets.length + ',' + ( targets[ 0 ] ? targets[ 0 ].itemSize : 0 ) + ',';
 
 		}
 
@@ -18861,6 +18851,26 @@ class NodeManager extends DataMap {
 	}
 
 	/**
+	 * Triggers the call of `update()` methods for all nodes of the given render
+	 * object which are updated per frame or per render. Nodes updated per object
+	 * are skipped since only shared uniform groups are updated in this case.
+	 *
+	 * @param {RenderObject} renderObject - The render object.
+	 */
+	updateSharedForRender( renderObject ) {
+
+		const nodeFrame = this.getNodeFrameForRender( renderObject );
+		const nodeBuilder = renderObject.getNodeBuilderState();
+
+		for ( const node of nodeBuilder.updateNodes ) {
+
+			if ( node.getUpdateType() !== NodeUpdateType.OBJECT ) nodeFrame.updateNode( node );
+
+		}
+
+	}
+
+	/**
 	 * Returns the refresh type of the given render object.
 	 *
 	 * @param {RenderObject} renderObject - The render object.
@@ -24018,7 +24028,7 @@ class Renderer {
 
 					this._nodes.updateBefore( renderObject );
 
-					this._nodes.updateForRender( renderObject );
+					this._nodes.updateSharedForRender( renderObject );
 					this._bindings.updateSharedForRender( renderObject );
 
 					this._nodes.updateAfter( renderObject );
@@ -26318,7 +26328,7 @@ class Renderer {
 
 			this._nodes.updateBefore( renderObject );
 
-			this._nodes.updateForRender( renderObject );
+			this._nodes.updateSharedForRender( renderObject );
 			this._bindings.updateSharedForRender( renderObject );
 
 		}
@@ -26840,6 +26850,24 @@ class UniformsGroup extends UniformBuffer {
 		this._values = null;
 
 		/**
+		 * An optional signed integer view of the buffer.
+		 *
+		 * @private
+		 * @type {?Int32Array}
+		 * @default null
+		 */
+		this._int32View = null;
+
+		/**
+		 * An optional unsigned integer view of the buffer.
+		 *
+		 * @private
+		 * @type {?Uint32Array}
+		 * @default null
+		 */
+		this._uint32View = null;
+
+		/**
 		 * An array of uniform objects.
 		 *
 		 * The order of uniforms in this array must match the order of uniforms in the shader.
@@ -27058,6 +27086,8 @@ class UniformsGroup extends UniformBuffer {
 		super.release();
 
 		this._values = null;
+		this._int32View = null;
+		this._uint32View = null;
 
 	}
 
@@ -27072,6 +27102,8 @@ class UniformsGroup extends UniformBuffer {
 
 		clone._buffer = null;
 		clone._values = null;
+		clone._int32View = null;
+		clone._uint32View = null;
 		clone._updateRanges = [];
 		clone._updateRangeCache = new Map();
 		clone._addedIndices = new Set();
@@ -27340,8 +27372,18 @@ class UniformsGroup extends UniformBuffer {
 	 */
 	_getBufferForType( type ) {
 
-		if ( type === 'int' || type === 'ivec2' || type === 'ivec3' || type === 'ivec4' ) return new Int32Array( this.buffer.buffer );
-		if ( type === 'uint' || type === 'uvec2' || type === 'uvec3' || type === 'uvec4' ) return new Uint32Array( this.buffer.buffer );
+		if ( type === 'int' || type === 'ivec2' || type === 'ivec3' || type === 'ivec4' ) {
+
+			return this._int32View || ( this._int32View = new Int32Array( this.buffer.buffer ) );
+
+		}
+
+		if ( type === 'uint' || type === 'uvec2' || type === 'uvec3' || type === 'uvec4' ) {
+
+			return this._uint32View || ( this._uint32View = new Uint32Array( this.buffer.buffer ) );
+
+		}
+
 		return this.buffer;
 
 	}
