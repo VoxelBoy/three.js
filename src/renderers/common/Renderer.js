@@ -1786,7 +1786,7 @@ class Renderer {
 
 					this._nodes.updateBefore( renderObject );
 
-					this._nodes.updateForRender( renderObject );
+					this._nodes.updateSharedForRender( renderObject );
 					this._bindings.updateSharedForRender( renderObject );
 
 					this._nodes.updateAfter( renderObject );
@@ -4086,7 +4086,7 @@ class Renderer {
 
 			this._nodes.updateBefore( renderObject );
 
-			this._nodes.updateForRender( renderObject );
+			this._nodes.updateSharedForRender( renderObject );
 			this._bindings.updateSharedForRender( renderObject );
 
 		}
