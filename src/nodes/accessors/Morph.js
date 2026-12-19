@@ -3,6 +3,7 @@ import { float, Fn, ivec2, int, If, uniform, vec4 } from '../tsl/TSLBase.js';
 import { Loop } from '../utils/LoopNode.js';
 import { OnObjectUpdate } from '../utils/EventNode.js';
 import { textureLoad } from './TextureNode.js';
+import { textureSize } from './TextureSizeNode.js';
 import { positionLocal } from './Position.js';
 import { normalLocal } from './Normal.js';
 import { property } from '../core/PropertyNode.js';
@@ -271,7 +272,8 @@ export const morphReference = /*@__PURE__*/ Fn( ( [ mesh ], builder ) => {
 	if ( hasMorphNormals === true ) normalLocal.mulAssign( morphBase );
 	if ( hasMorphColors === true ) morphColorSum.assign( 0 );
 
-	const width = int( size.width );
+	// read in the shader, so meshes whose morph textures differ in width share one shader
+	const width = int( textureSize( textureLoad( bufferMap ), 0 ).x );
 
 	Loop( morphTargetsCount, ( { i } ) => {
 
