@@ -40,7 +40,7 @@ const getMorph = /*@__PURE__*/ Fn( ( { bufferMap, influence, stride, width, dept
 	const y = texelIndex.div( width );
 	const x = texelIndex.sub( y.mul( width ) );
 
-	const bufferAttrib = textureLoad( bufferMap, ivec2( x, y ) ).depth( depth );
+	const bufferAttrib = ( bufferMap.isTextureNode ? bufferMap.load( ivec2( x, y ) ) : textureLoad( bufferMap, ivec2( x, y ) ) ).depth( depth );
 
 	return bufferAttrib.mul( influence );
 
@@ -266,14 +266,16 @@ export const morphReference = /*@__PURE__*/ Fn( ( [ mesh ], builder ) => {
 
 	// Shader
 
-	const { texture: bufferMap, stride, size } = getEntry( geometry );
+	const { texture: initialBufferMap, stride } = getEntry( geometry );
+	// each object's own morph texture, so morphed meshes share one NodeBuilderState
+	const bufferMap = textureLoad( initialBufferMap ).onObjectUpdate( ( { object } ) => getEntry( object.geometry ).texture );
 
 	if ( hasMorphPosition === true ) positionLocal.mulAssign( morphBase );
 	if ( hasMorphNormals === true ) normalLocal.mulAssign( morphBase );
 	if ( hasMorphColors === true ) morphColorSum.assign( 0 );
 
 	// read in the shader, so meshes whose morph textures differ in width share one shader
-	const width = int( textureSize( textureLoad( bufferMap ), 0 ).x );
+	const width = int( textureSize( bufferMap, 0 ).x );
 
 	Loop( morphTargetsCount, ( { i } ) => {
 

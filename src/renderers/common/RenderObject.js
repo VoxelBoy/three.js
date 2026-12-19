@@ -773,23 +773,13 @@ class RenderObject {
 
 		}
 
-		// structural equality isn't sufficient for morph targets since the
-		// data are maintained in textures. only if the targets are all equal
-		// the texture and thus the `morphReference` can be shared.
+		// the morph texture is looked up per object (morphReference), so the targets' shape is enough
 
 		for ( const name of Object.keys( geometry.morphAttributes ).sort() ) {
 
 			const targets = geometry.morphAttributes[ name ];
 
-			cacheKey += 'morph-' + name + ',';
-
-			for ( let i = 0, l = targets.length; i < l; i ++ ) {
-
-				const attribute = targets[ i ];
-
-				cacheKey += attribute.id + ',';
-
-			}
+			cacheKey += 'morph-' + name + ',' + targets.length + ',' + ( targets[ 0 ] ? targets[ 0 ].itemSize : 0 ) + ',';
 
 		}
 
